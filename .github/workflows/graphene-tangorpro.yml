@@ -28,6 +28,32 @@ jobs:
           set -o pipefail
           mkdir -p artifacts
           bash scripts/build-graphene-tangorpro.sh 2>&1 | tee artifacts/build.log
+      - name: Download and verify Custota module
+        shell: bash
+        env:
+          CUSTOTA_VERSION: '6.9'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/custota-module"
+          cd "$RUNNER_TEMP/custota-module"
+          zip="Custota-${CUSTOTA_VERSION}-release.zip"
+          base="https://github.com/chenxiaolong/Custota/releases/download/v${CUSTOTA_VERSION}"
+          for file in "$zip" "$zip.sig"; do
+            curl --fail --silent --show-error --location --retry 3 \
+              --output "$file" "$base/$file"
+          done
+          printf '%s\n' \
+            'chenxiaolong ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOe6/tBnO7xZhAWXRj3ApUYgn+XZ0wnQiXM8B7tPgv4' \
+            > trusted-signers
+          ssh-keygen -Y verify -f trusted-signers -I chenxiaolong \
+            -n file -s "$zip.sig" < "$zip"
+      - name: Upload verified Custota module
+        uses: actions/upload-artifact@v4
+        with:
+          name: custota-module
+          path: ${{ runner.temp }}/custota-module/*-release.zip
+          if-no-files-found: error
+          compression-level: 0
       - name: Preserve build results and logs
         if: always()
         uses: actions/upload-artifact@v4

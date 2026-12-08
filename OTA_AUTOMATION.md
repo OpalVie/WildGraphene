@@ -7,7 +7,7 @@ It also has a manual **force_build** option, enabled by default.
 
 It tracks:
 
-- The NoMount dev commit and the pinned Custota release archive digest.
+- The pinned NoMount 2.3.1 commit and the pinned Custota release archive digest.
 - The official GrapheneOS tangorpro stable release and its exact kernel wrapper tag.
 - `pershoot/KernelSU-Next`, branch `dev-susfs` (the SUSFS-integrated fork used here).
 - `simonpunk/susfs4ksu`, branch `gki-android14-6.1`, with the two existing

@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = {
     'wrapper': 'https://gitlab.com/grapheneos/kernel_pixel_6.1.git',
     'kernelsu': 'https://github.com/pershoot/KernelSU-Next.git',
-    'nomount': 'https://github.com/maxsteeel/nomount.git',
     'susfs': 'https://gitlab.com/simonpunk/susfs4ksu.git',
 }
 
@@ -50,7 +49,7 @@ def main():
         raise ValueError('Unexpected GrapheneOS stable response')
     state = {
         'release': tokens[0],
-        'nomount_commit': remote_commit(SOURCES['nomount'], 'refs/heads/dev'),
+        'nomount_commit': baseline()['nomount_commit'],
         'custota_zip_sha256': json.loads((ROOT/'ota/tangorpro.json').read_text())['custota_zip_sha256'],
         'wrapper_commit': remote_commit(SOURCES['wrapper'], 'refs/tags/'+tokens[0]),
         'kernelsu_next_commit': remote_commit(SOURCES['kernelsu'], 'refs/heads/dev-susfs'),

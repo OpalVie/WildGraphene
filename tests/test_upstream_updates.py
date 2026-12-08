@@ -33,8 +33,8 @@ class DiscoveryTests(unittest.TestCase):
         baseline=track.baseline()
         with tempfile.TemporaryDirectory() as d:
             out=Path(d)/'candidate.json'; outputs=Path(d)/'outputs'
-            commits=["e"*40, baseline['wrapper_commit'], 'f'*40 if ksu_changed else baseline['kernelsu_next_commit'], baseline['susfs_base_commit']]
-            previous = dict(baseline, nomount_commit='e'*40, custota_zip_sha256=json.loads((track.ROOT/'ota/tangorpro.json').read_text())['custota_zip_sha256'])
+            commits=[baseline['wrapper_commit'], 'f'*40 if ksu_changed else baseline['kernelsu_next_commit'], baseline['susfs_base_commit']]
+            previous = dict(baseline, custota_zip_sha256=json.loads((track.ROOT/'ota/tangorpro.json').read_text())['custota_zip_sha256'])
             previous_file = Path(d)/'previous.json'
             previous_file.write_text(json.dumps(previous))
             with patch('sys.argv',['track-upstreams.py','--output',str(out),'--previous',str(previous_file)]), \

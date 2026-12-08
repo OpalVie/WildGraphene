@@ -29,19 +29,10 @@ nomount_commit="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])
 if [[ -n "$nomount_commit" ]]; then
   [[ "$nomount_commit" =~ ^[0-9a-f]{40}$ ]]
   kernel="$build_root/common/ack"
-  if [[ "$nomount_commit" = dcd77d03e9912f397a586d7da81694d1628f170e ]]; then
-    cp -r "$project_dir/third_party/nomount-2.3.1" "$kernel/fs/nomount"
-    printf '\nobj-$(CONFIG_NOMOUNT) += nomount/\n' >> "$kernel/fs/Makefile"
-    printf '\nsource "fs/nomount/Kconfig"\n' >> "$kernel/fs/Kconfig"
-  else
-    git init -q "$kernel/NoMount"
-    git -C "$kernel/NoMount" remote add origin https://github.com/maxsteeel/nomount.git
-    git -C "$kernel/NoMount" fetch --depth 1 origin "$nomount_commit"
-    git -C "$kernel/NoMount" checkout --detach FETCH_HEAD
-    (cd "$kernel" && bash NoMount/kernel/setup.sh "$nomount_commit")
-    test "$(git -C "$kernel/NoMount" rev-parse HEAD)" = "$nomount_commit"
-    test -d "$kernel/fs/nomount"
-  fi
+  test "$nomount_commit" = dcd77d03e9912f397a586d7da81694d1628f170e
+  cp -r "$project_dir/third_party/nomount-2.3.1" "$kernel/fs/nomount"
+  printf '\nobj-$(CONFIG_NOMOUNT) += nomount/\n' >> "$kernel/fs/Makefile"
+  printf '\nsource "fs/nomount/Kconfig"\n' >> "$kernel/fs/Kconfig"
 fi
 cd "$build_root"
 test -f common/ack/fs/susfs.c

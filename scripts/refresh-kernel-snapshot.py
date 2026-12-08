@@ -90,7 +90,7 @@ def main():
     release=state['release']
     if not re.fullmatch(r'\d{10}',release):
         raise ValueError('Invalid release')
-    for key in ['wrapper_commit','kernelsu_next_commit','susfs_base_commit']:
+    for key in ['wrapper_commit','kernelsu_next_commit','susfs_base_commit','nomount_commit']:
         if not re.fullmatch('[0-9a-f]{40}',state[key]):
             raise ValueError('Invalid pinned commit')
     temp=Path(os.environ['RUNNER_TEMP'])
@@ -143,7 +143,7 @@ def main():
     with tarfile.open(snapshot/'source-overlay.tar.gz','w:gz') as tar:
         for child in sorted(overlay.iterdir()):
             tar.add(child,arcname=child.name)
-    provenance.update(grapheneos_release=release,wrapper_commit=state['wrapper_commit'],kernel_commit=kernel_commit,
+    provenance.update(nomount_commit=state['nomount_commit'], grapheneos_release=release,wrapper_commit=state['wrapper_commit'],kernel_commit=kernel_commit,
                       kernelsu_next_commit=state['kernelsu_next_commit'],kernelsu_version=version,
                       susfs_base_commit=state['susfs_base_commit'],susfs_extra_commits=provenance['susfs_extra_commits'],
                       susfs_fixes_applied=extras,upstream_fingerprint=state['fingerprint'],

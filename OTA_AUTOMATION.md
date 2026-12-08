@@ -7,12 +7,13 @@ It also has a manual **force_build** option, enabled by default.
 
 It tracks:
 
+- The NoMount dev commit and the pinned Custota release archive digest.
 - The official GrapheneOS tangorpro stable release and its exact kernel wrapper tag.
 - `pershoot/KernelSU-Next`, branch `dev-susfs` (the SUSFS-integrated fork used here).
 - `simonpunk/susfs4ksu`, branch `gki-android14-6.1`, with the two existing
   pershoot compatibility fixes when they are not already present.
 
-A new OS release OR KernelSU-Next commit OR SUSFS commit triggers a candidate
+A change to any tracked source or to the Custota archive digest triggers a candidate
 build. A scheduled run reuses the upstream state of the last successful run so
 unchanged versions are not compiled every day. Failed combinations are retried;
 their candidate snapshots and logs are preserved. Expired/missing state may cause
@@ -38,7 +39,7 @@ combination boots or that an OTA installation succeeds on hardware.
 Artifacts include:
 
 - `upstream-state`: immutable upstream commit selections and fingerprint.
-- `prepared-tangorpro-<release>`: official OTA, four replacement images,
+- `prepared-tangorpro-<release>`: official OTA, six replacement images,
   checksums, generated source snapshot, provenance and verification report.
 - `kernel-logs-<release>` and `candidate-snapshot-<release>` for diagnosis.
 
@@ -106,12 +107,10 @@ GitHub Pages must deploy `main`, `/` (root). The tablet's Custota server URL is:
 
 `https://opalvie.github.io/WildGraphene/`
 
-The first device installation, KernelSU manager, and Custota module installation
-still need to be completed. Disable ordinary GrapheneOS updater automatic
+New candidates embed Custota in the system partition and patch the matching vendor policy. Configure the feed in Custota and enable automatic installation if desired. Test on the tablet with the separately installed Custota module disabled to verify the embedded copy. The first update can be sideloaded from recovery after local signing and verification. Disable ordinary GrapheneOS updater automatic
 installation for this custom distribution and use Custota for its signed updates.
 Custota does not create updates or compile kernels: it installs our published
-signed updates. The KernelSU manager/Custota app modules have their own app/module
-update paths; this pipeline updates the KernelSU-Next and SUSFS kernel components.
+signed updates. The built-in Custota release is pinned in ota/tangorpro.json. Update the version and digest together. Userspace KernelSU Manager and the matching NoMount metamodule are installed separately.
 
 ## What remains manual
 

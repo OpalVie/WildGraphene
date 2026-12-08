@@ -47,26 +47,6 @@ index 32a456b45..8cae4868d 100644
  			if (!user)
  				break;
  
-diff --git a/drivers/Kconfig b/drivers/Kconfig
-index 19ee995bd..4a8b603e3 100644
---- a/drivers/Kconfig
-+++ b/drivers/Kconfig
-@@ -240,3 +240,5 @@ source "drivers/peci/Kconfig"
- source "drivers/hte/Kconfig"
- 
- endmenu
-+
-+source "drivers/kernelsu/Kconfig"
-diff --git a/drivers/Makefile b/drivers/Makefile
-index bdf1c6614..d69d75d15 100644
---- a/drivers/Makefile
-+++ b/drivers/Makefile
-@@ -189,3 +189,5 @@ obj-$(CONFIG_COUNTER)		+= counter/
- obj-$(CONFIG_MOST)		+= most/
- obj-$(CONFIG_PECI)		+= peci/
- obj-$(CONFIG_HTE)		+= hte/
-+
-+obj-$(CONFIG_KSU) += kernelsu/
 diff --git a/drivers/input/input.c b/drivers/input/input.c
 index 78be582b5..5b548b1cf 100644
 --- a/drivers/input/input.c
@@ -109,10 +89,11 @@ index 102e4cd2b..a1929dbc8 100644
  obj-y +=	buffer.o direct-io.o mpage.o
  else
 diff --git a/fs/exec.c b/fs/exec.c
-index 1a4904814..e9afc86af 100644
+index 6999d609d..d2052e43c 100644
 --- a/fs/exec.c
 +++ b/fs/exec.c
-@@ -65,6 +65,9 @@
+@@ -64,7 +64,10 @@
+ #include <linux/io_uring.h>
  #include <linux/syscall_user_dispatch.h>
  #include <linux/coredump.h>
  #include <linux/random.h>
@@ -122,7 +103,7 @@ index 1a4904814..e9afc86af 100644
  
  #ifndef __GENKSYMS__
  #include <linux/dma-buf.h>
-@@ -1920,6 +1923,23 @@ static int bprm_execve(struct linux_binprm *bprm,
+@@ -1904,6 +1907,23 @@ static int bprm_execve(struct linux_binprm *bprm,
  	return retval;
  }
  
@@ -146,7 +127,7 @@ index 1a4904814..e9afc86af 100644
  static int do_execveat_common(int fd, struct filename *filename,
  			      struct user_arg_ptr argv,
  			      struct user_arg_ptr envp,
-@@ -1927,10 +1947,42 @@ static int do_execveat_common(int fd, struct filename *filename,
+@@ -1911,10 +1931,42 @@ static int do_execveat_common(int fd, struct filename *filename,
  {
  	struct linux_binprm *bprm;
  	int retval;
@@ -189,7 +170,7 @@ index 1a4904814..e9afc86af 100644
  	/*
  	 * We move the actual failure in case of RLIMIT_NPROC excess from
  	 * set*uid() to execve() because too many poorly written programs
-@@ -2001,6 +2053,22 @@ static int do_execveat_common(int fd, struct filename *filename,
+@@ -1981,6 +2033,22 @@ static int do_execveat_common(int fd, struct filename *filename,
  	}
  
  	retval = bprm_execve(bprm, fd, filename, flags);
@@ -1172,7 +1153,7 @@ index 82d10b7a5..74d26534d 100644
  		goto out;
  
 diff --git a/fs/proc/base.c b/fs/proc/base.c
-index 79b7aff63..6893c5d6a 100644
+index 44904de62..cc03392c4 100644
 --- a/fs/proc/base.c
 +++ b/fs/proc/base.c
 @@ -100,6 +100,10 @@
@@ -1186,7 +1167,7 @@ index 79b7aff63..6893c5d6a 100644
  #include <trace/events/oom.h>
  #include <trace/hooks/sched.h>
  #include "internal.h"
-@@ -1829,6 +1833,10 @@ static const char *proc_pid_get_link(struct dentry *dentry,
+@@ -1835,6 +1839,10 @@ static const char *proc_pid_get_link(struct dentry *dentry,
  	return ERR_PTR(error);
  }
  
@@ -1197,7 +1178,7 @@ index 79b7aff63..6893c5d6a 100644
  static int do_proc_readlink(const struct path *path, char __user *buffer, int buflen)
  {
  	char *tmp = kmalloc(PATH_MAX, GFP_KERNEL);
-@@ -1838,6 +1846,18 @@ static int do_proc_readlink(const struct path *path, char __user *buffer, int bu
+@@ -1844,6 +1852,18 @@ static int do_proc_readlink(const struct path *path, char __user *buffer, int bu
  	if (!tmp)
  		return -ENOMEM;
  
@@ -1216,7 +1197,7 @@ index 79b7aff63..6893c5d6a 100644
  	pathname = d_path(path, tmp, PATH_MAX);
  	len = PTR_ERR(pathname);
  	if (IS_ERR(pathname))
-@@ -2446,6 +2466,10 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
+@@ -2466,6 +2486,10 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
  	for_each_vma(vmi, vma) {
  		if (!vma->vm_file)
  			continue;
@@ -1254,7 +1235,7 @@ index 2e244ada1..ca76c06d0 100644
  		seq_puts(m, saved_boot_config);
  	return 0;
 diff --git a/fs/proc/fd.c b/fs/proc/fd.c
-index 9e2cc705c..bbf9c1ed2 100644
+index 913bef0d2..f9a192b37 100644
 --- a/fs/proc/fd.c
 +++ b/fs/proc/fd.c
 @@ -13,11 +13,22 @@
@@ -2518,7 +2499,7 @@ index d93af9249..0f9e0f00c 100644
  	audit_log_format(ab, " tclass=%s", tclass);
  
 diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
-index fc48b51bd..095e35be5 100644
+index ad079e552..e1aab3eeb 100644
 --- a/security/selinux/hooks.c
 +++ b/security/selinux/hooks.c
 @@ -105,6 +105,15 @@
@@ -2537,7 +2518,7 @@ index fc48b51bd..095e35be5 100644
  
  /* SECMARK reference count */
  static atomic_t selinux_secmark_refcount = ATOMIC_INIT(0);
-@@ -3492,6 +3501,161 @@ static void selinux_inode_post_setxattr(struct dentry *dentry, const char *name,
+@@ -3313,6 +3322,161 @@ static void selinux_inode_post_setxattr(struct dentry *dentry, const char *name,
  	spin_unlock(&isec->lock);
  }
  
@@ -2699,7 +2680,7 @@ index fc48b51bd..095e35be5 100644
  static int selinux_inode_getxattr(struct dentry *dentry, const char *name)
  {
  	const struct cred *cred = current_cred();
-@@ -6857,6 +7021,161 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
+@@ -6590,6 +6754,161 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
  	return error;
  }
  
@@ -2861,7 +2842,7 @@ index fc48b51bd..095e35be5 100644
  static int selinux_ismaclabel(const char *name)
  {
  	return (strcmp(name, XATTR_SELINUX_SUFFIX) == 0);
-@@ -7417,8 +7736,13 @@ static struct security_hook_list selinux_hooks[] __lsm_ro_after_init = {
+@@ -7150,8 +7469,13 @@ static struct security_hook_list selinux_hooks[] __lsm_ro_after_init = {
  	LSM_HOOK_INIT(inode_permission, selinux_inode_permission),
  	LSM_HOOK_INIT(inode_setattr, selinux_inode_setattr),
  	LSM_HOOK_INIT(inode_getattr, selinux_inode_getattr),
@@ -2875,7 +2856,7 @@ index fc48b51bd..095e35be5 100644
  	LSM_HOOK_INIT(inode_getxattr, selinux_inode_getxattr),
  	LSM_HOOK_INIT(inode_listxattr, selinux_inode_listxattr),
  	LSM_HOOK_INIT(inode_removexattr, selinux_inode_removexattr),
-@@ -7492,8 +7816,11 @@ static struct security_hook_list selinux_hooks[] __lsm_ro_after_init = {
+@@ -7225,8 +7549,11 @@ static struct security_hook_list selinux_hooks[] __lsm_ro_after_init = {
  	LSM_HOOK_INIT(d_instantiate, selinux_d_instantiate),
  
  	LSM_HOOK_INIT(getprocattr, selinux_getprocattr),
@@ -2889,10 +2870,12 @@ index fc48b51bd..095e35be5 100644
  	LSM_HOOK_INIT(secctx_to_secid, selinux_secctx_to_secid),
  	LSM_HOOK_INIT(release_secctx, selinux_release_secctx),
 diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
-index 6910b3b91..32299addd 100644
+index 755325a94..8347aff59 100644
 --- a/security/selinux/selinuxfs.c
 +++ b/security/selinux/selinuxfs.c
-@@ -45,6 +45,21 @@
+@@ -43,8 +43,23 @@
+ #include "conditional.h"
+ #include "ima.h"
  #include "ss/services.h"
  #include "ss/symtab.h"
  
@@ -2914,7 +2897,7 @@ index 6910b3b91..32299addd 100644
  enum sel_inos {
  	SEL_ROOT_INO = 2,
  	SEL_LOAD,	/* load policy */
-@@ -229,11 +244,27 @@ static int sel_open_handle_status(struct inode *inode, struct file *filp)
+@@ -227,11 +242,27 @@ static int sel_open_handle_status(struct inode *inode, struct file *filp)
  	struct selinux_fs_info *fsi = file_inode(filp)->i_sb->s_fs_info;
  	struct page    *status = selinux_kernel_status_page(fsi->state);
  
@@ -2942,7 +2925,7 @@ index 6910b3b91..32299addd 100644
  	return 0;
  }
  
-@@ -751,6 +782,53 @@ static ssize_t sel_write_context(struct file *file, char *buf, size_t size)
+@@ -712,6 +743,53 @@ static ssize_t sel_write_context(struct file *file, char *buf, size_t size)
  	return length;
  }
  
@@ -2996,7 +2979,7 @@ index 6910b3b91..32299addd 100644
  static ssize_t sel_read_checkreqprot(struct file *filp, char __user *buf,
  				     size_t count, loff_t *ppos)
  {
-@@ -901,18 +979,29 @@ static const struct file_operations sel_transition_ops = {
+@@ -862,18 +940,29 @@ static const struct file_operations sel_transition_ops = {
   * Remaining nodes use transaction based IO methods like nfsd/nfsctl.c
   */
  static ssize_t sel_write_access(struct file *file, char *buf, size_t size);
@@ -3026,7 +3009,7 @@ index 6910b3b91..32299addd 100644
  };
  
  static ssize_t selinux_transaction_write(struct file *file, const char __user *buf, size_t size, loff_t *pos)
-@@ -1000,6 +1089,66 @@ static ssize_t sel_write_access(struct file *file, char *buf, size_t size)
+@@ -961,6 +1050,66 @@ static ssize_t sel_write_access(struct file *file, char *buf, size_t size)
  	return length;
  }
  
@@ -3094,7 +3077,7 @@ index 6910b3b91..32299addd 100644
  {
  	struct selinux_fs_info *fsi = file_inode(file)->i_sb->s_fs_info;
 diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
-index fa82e33b4..959c21d2a 100644
+index 5e7bd32db..ff819ab7a 100644
 --- a/security/selinux/ss/services.c
 +++ b/security/selinux/ss/services.c
 @@ -70,6 +70,13 @@
@@ -3111,7 +3094,7 @@ index fa82e33b4..959c21d2a 100644
  struct convert_context_args {
  	struct selinux_state *state;
  	struct policydb *oldp;
-@@ -2271,11 +2278,22 @@ void selinux_policy_commit(struct selinux_state *state,
+@@ -2242,11 +2249,22 @@ void selinux_policy_commit(struct selinux_state *state,
  			pr_info("SELinux: Enabling MLS support...\n");
  	}
  
@@ -3134,7 +3117,7 @@ index fa82e33b4..959c21d2a 100644
  	seqno = newpolicy->latest_granting;
  
  	/* Install the new policy. */
-@@ -3166,8 +3184,17 @@ int security_set_bools(struct selinux_state *state, u32 len, int *values)
+@@ -3137,8 +3155,17 @@ int security_set_bools(struct selinux_state *state, u32 len, int *values)
  	/* Re-evaluate the conditional rules in the copy */
  	evaluate_cond_nodes(&newpolicy->policydb);
  
@@ -3152,7 +3135,7 @@ index fa82e33b4..959c21d2a 100644
  	seqno = newpolicy->latest_granting;
  
  	/* Install the new policy */
-@@ -4111,3 +4138,252 @@ int security_read_state_kernel(struct selinux_state *state,
+@@ -4082,3 +4109,252 @@ int security_read_state_kernel(struct selinux_state *state,
  	}
  	return err;
  }
@@ -3455,3 +3438,23 @@ index 4bc8f8099..eb27150ba 100644
  		status->sequence++;
  		smp_wmb();
  
+diff --git a/drivers/Kconfig b/drivers/Kconfig
+index 19ee995bd..4a8b603e3 100644
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -240,3 +240,5 @@ source "drivers/peci/Kconfig"
+ source "drivers/hte/Kconfig"
+ 
+ endmenu
++
++source "drivers/kernelsu/Kconfig"
+diff --git a/drivers/Makefile b/drivers/Makefile
+index bdf1c6614..d69d75d15 100644
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -189,3 +189,5 @@ obj-$(CONFIG_COUNTER)		+= counter/
+ obj-$(CONFIG_MOST)		+= most/
+ obj-$(CONFIG_PECI)		+= peci/
+ obj-$(CONFIG_HTE)		+= hte/
++
++obj-$(CONFIG_KSU) += kernelsu/

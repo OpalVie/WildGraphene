@@ -19,5 +19,8 @@ for tool in avbroot custota; do
   cargo +stable build --locked --release --manifest-path "$root/$tool/Cargo.toml" -p "$package" --target-dir "$root/target"
   install -m755 "$root/target/release/$package" "$root/bin/$package"
 done
+git clone --depth 1 --branch v2.0.0 --recurse-submodules https://github.com/chenxiaolong/afsr.git "$root/afsr"
+cargo +stable build --locked --release --manifest-path "$root/afsr/Cargo.toml" --bin afsr --target-dir "$root/target"
+install -m755 "$root/target/release/afsr" "$root/bin/afsr"
 rm -rf -- "$root/target"
 if [[ -n "${GITHUB_PATH:-}" ]]; then echo "$root/bin" >> "$GITHUB_PATH"; fi

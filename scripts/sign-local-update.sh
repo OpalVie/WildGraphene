@@ -44,9 +44,13 @@ python3 "$project/scripts/validate-prepared-update.py" "$PWD"
 bash "$project/scripts/verify-upstream.sh" "$PWD/upstream.zip"
 ota="$out/tangorpro-WildGraphene-$release-r$run_id.zip"
 echo 'Enter your existing signing-key passphrases in this terminal only.'
+extra_images=()
+if python3 -c 'import json,sys; sys.exit("custota_zip_sha256" not in json.load(open("ota-config.json")))' ; then
+  extra_images=(--replace system system.img --replace vendor vendor.img)
+fi
 avbroot ota patch --input upstream.zip --output "$ota" \
   --key-avb "$keys/avb.key" --key-ota "$keys/ota.key" --cert-ota "$keys/ota.crt" \
-  --prepatched boot.img --replace system_dlkm system_dlkm.img \
+  "${extra_images[@]}" --prepatched boot.img --replace system_dlkm system_dlkm.img \
   --replace vendor_dlkm vendor_dlkm.img --replace vendor_kernel_boot vendor_kernel_boot.img
 avbroot ota verify --input "$ota" --cert-ota "$keys/ota.crt" --public-key-avb "$keys/avb_pkmd.bin"
 custota-tool gen-csig --input "$ota" --key "$keys/ota.key" --cert "$keys/ota.crt"

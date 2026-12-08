@@ -53,10 +53,13 @@ def apply_susfs_fix(repo, commit, temp, remote='https://gitlab.com/pershoot/susf
 
 
 def adapt_patch(patch, kernel):
-    """Only account for the two already-reviewed GrapheneOS include additions.
+    """Only account for already-reviewed GrapheneOS context-only changes.
 
-    Other source changes must apply normally. Never discard failed hunks or
-    relax context matching for the functional SUSFS changes.
+    Each adjustment below rewrites an unchanged context line of a SUSFS hunk so
+    it matches a GrapheneOS source line that moved. None touches a line the
+    patch adds or removes. Other source changes must apply normally. Never
+    discard failed hunks or relax context matching for the functional SUSFS
+    changes.
     """
     exec_path = kernel/'fs/exec.c'
     selinux_path = kernel/'security/selinux/selinuxfs.c'
@@ -67,6 +70,20 @@ def adapt_patch(patch, kernel):
     includes = '#include "ss/services.h"\n#include "ss/symtab.h"'
     if includes in selinux_path.read_text() and old in patch:
         patch = patch.replace(old, old.replace('-43,6 +43,21','-43,8 +43,23')+' #include "ss/services.h"\n #include "ss/symtab.h"\n', 1)
+    # GrapheneOS 2026120600: vfs_getattr_nosec() now also sets STATX_ATTR_VERITY.
+    stat_path = kernel/'fs/stat.c'
+    old = (' \t\t\t\t  STATX_ATTR_DAX);\n \n \tmnt_userns = mnt_user_ns(path->mnt);\n'
+           '+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT\n')
+    if (stat_path.is_file() and old in patch
+            and '\t\t\t\t  STATX_ATTR_DAX |\n\t\t\t\t  STATX_ATTR_VERITY);' in stat_path.read_text()):
+        patch = patch.replace(old, old.replace('STATX_ATTR_DAX);', 'STATX_ATTR_VERITY);'), 1)
+    # GrapheneOS 2026120600: clone_mnt() now also clears MNT_UMOUNT.
+    ns_path = kernel/'fs/namespace.c'
+    old = (' \tmnt->mnt.mnt_flags &= ~(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL);\n \n'
+           '+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n+\tif (unlikely(is_mnt_ksu_unshared))')
+    if (ns_path.is_file() and old in patch
+            and '&= ~(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL|MNT_UMOUNT);' in ns_path.read_text()):
+        patch = patch.replace(old, old.replace('MNT_INTERNAL);', 'MNT_INTERNAL|MNT_UMOUNT);'), 1)
     return patch.lstrip('\n')
 
 

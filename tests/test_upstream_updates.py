@@ -90,6 +90,27 @@ class PatchTests(unittest.TestCase):
             self.assertIn(' #include "ss/services.h"\n #include "ss/symtab.h"',result)
             self.assertIn('+functional change retained',result)
 
+    def test_grapheneos_context_only_changes_followed_without_touching_susfs_lines(self):
+        patch_text=(' \t\t\t\t  STATX_ATTR_DAX);\n \n \tmnt_userns = mnt_user_ns(path->mnt);\n'
+                    '+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT\n+susfs stat logic\n'
+                    ' \tmnt->mnt.mnt_flags &= ~(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL);\n \n'
+                    '+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n+\tif (unlikely(is_mnt_ksu_unshared))\n')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/'fs').mkdir();(root/'security/selinux').mkdir(parents=True)
+            (root/'fs/exec.c').write_text('')
+            (root/'security/selinux/selinuxfs.c').write_text('')
+            (root/'fs/stat.c').write_text('\t\t\t\t  STATX_ATTR_DAX |\n\t\t\t\t  STATX_ATTR_VERITY);\n')
+            (root/'fs/namespace.c').write_text('&= ~(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL|MNT_UMOUNT);\n')
+            result=refresh.adapt_patch(patch_text,root)
+            self.assertIn(' \t\t\t\t  STATX_ATTR_VERITY);\n',result)
+            self.assertIn('MNT_INTERNAL|MNT_UMOUNT);\n',result)
+            self.assertIn('+susfs stat logic\n',result)
+            self.assertIn('+\tif (unlikely(is_mnt_ksu_unshared))\n',result)
+            # An unchanged kernel leaves the patch alone: nothing is rewritten speculatively.
+            (root/'fs/stat.c').write_text('\t\t\t\t  STATX_ATTR_DAX);\n')
+            (root/'fs/namespace.c').write_text('&= ~(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL);\n')
+            self.assertEqual(refresh.adapt_patch(patch_text,root),patch_text.lstrip('\n'))
+
     def test_unknown_kbuild_layout_stops(self):
         with self.assertRaises(ValueError): refresh.pin_kbuild('new upstream layout',33647,'v3.4.2','a'*40)
 

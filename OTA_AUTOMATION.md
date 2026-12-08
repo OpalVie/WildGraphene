@@ -21,8 +21,9 @@ a harmless rebuild. A manual force build always rebuilds the current combination
 
 Discovery resolves branch names to full commit hashes before building. The source
 snapshot is generated from these exact commits, including the existing KernelSU
-wiring and pinned manager version. Only the two previously reviewed include-context
-adjustments are made to the SUSFS patch; any other patch conflict stops the run.
+wiring and pinned manager version. Only four previously reviewed, context-only adjustments (two include lines, plus
+`STATX_ATTR_VERITY` in `fs/stat.c` and `MNT_UMOUNT` in `fs/namespace.c`) are made to the
+SUSFS patch; any other patch conflict stops the run.
 A future upstream Kbuild layout that no longer supports our version pin also stops
 rather than guessing. Compatibility fixes may need maintenance when upstream changes.
 

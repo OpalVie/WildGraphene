@@ -34,6 +34,19 @@ if [[ -n "$nomount_commit" ]]; then
   printf '\nobj-$(CONFIG_NOMOUNT) += nomount/\n' >> "$kernel/fs/Makefile"
   printf '\nsource "fs/nomount/Kconfig"\n' >> "$kernel/fs/Kconfig"
 fi
+# WildGraphene sus_unix: hide @jdwp-control from hidden apps and present the
+# /proc control nodes so the STOCK adb-hide-susfs module drives the built-in
+# SUSFS (no module fork). Pinned component + one net/unix hook applied with
+# --check; any context drift stops the build (fail-closed), like tracked.patch.
+kernel="$build_root/common/ack"
+install -d "$kernel/fs/sus_unix"
+for f in sus_unix.c sus_unix.h Kconfig Makefile; do
+  install -m644 "$project_dir/third_party/sus-unix/$f" "$kernel/fs/sus_unix/$f"
+done
+printf '\nobj-$(CONFIG_SUSFS_SUS_UNIX) += sus_unix/\n' >> "$kernel/fs/Makefile"
+printf '\nsource "fs/sus_unix/Kconfig"\n' >> "$kernel/fs/Kconfig"
+git -C "$kernel" apply --check "$project_dir/third_party/sus-unix/af_unix-connect-hook.patch"
+git -C "$kernel" apply "$project_dir/third_party/sus-unix/af_unix-connect-hook.patch"
 cd "$build_root"
 test -f common/ack/fs/susfs.c
 test -f common/ack/include/linux/susfs.h
@@ -57,15 +70,19 @@ if [[ -n "$nomount_commit" ]]; then
 fi
 grep -qx 'CONFIG_KSU=y' "$project_dir/artifacts/gki-resolved.config"
 grep -qx 'CONFIG_KSU_SUSFS=y' "$project_dir/artifacts/gki-resolved.config"
+# sus_unix depends on KSU_SUSFS and defaults y; confirm it resolved on.
+grep -qx 'CONFIG_SUSFS_SUS_UNIX=y' "$project_dir/artifacts/gki-resolved.config"
 for option in ARM64_4K_PAGES CFI_CLANG MODVERSIONS MODULE_SIG_FORCE RANDSTRUCT_FULL; do
   grep -qx "CONFIG_${option}=y" "$project_dir/artifacts/gki-resolved.config"
 done
 ./build_tangorpro.sh --jobs=2 --local_cpu_resources=2
 test -d out/tangorpro/dist
+sh "$project_dir/.github/scripts/extract-ikconfig" out/tangorpro/dist/Image > "$project_dir/artifacts/device.config"
 if [[ -n "$nomount_commit" ]]; then
-  sh "$project_dir/.github/scripts/extract-ikconfig" out/tangorpro/dist/Image > "$project_dir/artifacts/device.config"
   grep -Fxq CONFIG_NOMOUNT=y "$project_dir/artifacts/device.config"
 fi
+# Confirm the compiled image, not just the resolved config, carries sus_unix.
+grep -Fxq CONFIG_SUSFS_SUS_UNIX=y "$project_dir/artifacts/device.config"
 # Distribution outputs must never include generated private module keys.
 tar --exclude='*.pem' --exclude='*.key' --exclude='*.pk8' \
     --exclude='*.p12' --exclude='*.pfx' \

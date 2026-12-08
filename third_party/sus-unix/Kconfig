@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0
+config SUSFS_SUS_UNIX
+	bool "WildGraphene: hide abstract AF_UNIX listeners + stock adb-hide-susfs /proc shim"
+	depends on KSU_SUSFS
+	default y
+	help
+	  Adds a connect() hook that hides listed abstract AF_UNIX names
+	  (e.g. @jdwp-control) from apps the built-in SUSFS already hides
+	  from, and provides /proc/susfs_unix, /proc/susfs_path and
+	  /proc/susfs_kstat so the unmodified ymuuuu/adb-hide-susfs module
+	  can drive the built-in SUSFS. Control nodes are root-gated.
+
+	  Depends on KSU_SUSFS: the hook reuses the built-in SUSFS app check
+	  and AS_FLAGS_SUS_PATH inode flag.

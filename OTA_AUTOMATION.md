@@ -108,6 +108,8 @@ GitHub Pages must deploy `main`, `/` (root). The tablet's Custota server URL is:
 
 `https://opalvie.github.io/WildGraphene/`
 
+The kernel also carries `CONFIG_SUSFS_SUS_UNIX` (third_party/sus-unix): a connect() hook that hides listed abstract AF_UNIX names (e.g. @jdwp-control) from apps the built-in SUSFS already hides from, plus root-gated /proc/susfs_unix, /proc/susfs_path and /proc/susfs_kstat so the UNMODIFIED ymuuuu/adb-hide-susfs module drives the built-in SUSFS. The one net/unix hook is applied with `git apply --check`; upstream drift stops the build. No module fork and no helper: install adb-hide-susfs and HMA-OSS (hide_adb) once in the KernelSU manager; both persist across OTAs.
+
 New candidates embed Custota in the system partition and patch the matching vendor policy. Configure the feed in Custota and enable automatic installation if desired. Test on the tablet with the separately installed Custota module disabled to verify the embedded copy. The first update can be sideloaded from recovery after local signing and verification. Disable ordinary GrapheneOS updater automatic
 installation for this custom distribution and use Custota for its signed updates.
 Custota does not create updates or compile kernels: it installs our published

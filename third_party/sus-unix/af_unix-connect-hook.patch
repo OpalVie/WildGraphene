@@ -1,0 +1,41 @@
+WildGraphene: hide listed abstract AF_UNIX listeners from hidden apps.
+
+Pinned hook for net/unix/af_unix.c. In unix_find_abstract(), after the kernel
+has found the listener by name, a hidden app's lookup of a listed abstract name
+(e.g. @jdwp-control) is answered with -ECONNREFUSED - the same value the kernel
+already returns for a name nobody bound. adbd and a real adb shell are never on
+this path (the gate is susfs_is_current_proc_umounted_app()). The reference
+from unix_find_socket_byname() is dropped before returning the error.
+
+Applied with `git apply --check` by scripts/build-graphene-tangorpro.sh; any
+context drift stops the build (fail-closed), consistent with the pipeline.
+--- a/net/unix/af_unix.c
++++ b/net/unix/af_unix.c
+@@ -1081,6 +1081,11 @@ fail:
+ 	return ERR_PTR(err);
+ }
+ 
++#ifdef CONFIG_SUSFS_SUS_UNIX
++#include <linux/susfs_def.h>
++extern bool susfs_sus_unix_name_hidden(const char *name, int len);
++#endif
++
+ static struct sock *unix_find_abstract(struct net *net,
+ 				       struct sockaddr_un *sunaddr,
+ 				       int addr_len, int type)
+@@ -1093,6 +1098,15 @@ static struct sock *unix_find_abstract(struct net *net,
+ 	if (!sk)
+ 		return ERR_PTR(-ECONNREFUSED);
+ 
++#ifdef CONFIG_SUSFS_SUS_UNIX
++	if (susfs_is_current_proc_umounted_app() &&
++	    susfs_sus_unix_name_hidden(sunaddr->sun_path + 1,
++		addr_len - (int)offsetof(struct sockaddr_un, sun_path) - 1)) {
++		sock_put(sk);
++		return ERR_PTR(-ECONNREFUSED);
++	}
++#endif
++
+ 	dentry = unix_sk(sk)->path.dentry;
+ 	if (dentry)
+ 		touch_atime(&unix_sk(sk)->path);

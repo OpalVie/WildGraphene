@@ -52,6 +52,12 @@ test -f common/ack/fs/susfs.c
 test -f common/ack/include/linux/susfs.h
 test -f common/ack/include/linux/susfs_def.h
 test -f common/ack/drivers/kernelsu/Kbuild
+# WildGraphene: keep ksu/susfs symbols in /proc/kallsyms. KSU_SUSFS_HIDE_KSU_
+# SUSFS_SYMBOLS defaults to y in KernelSU-Next's Kconfig, which strips symbols a
+# Zygisk implementation needs to resolve. Overriding a default-y option is not
+# redundant, so (unlike the default-y options above) it survives savedefconfig.
+echo '# CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS is not set' \
+  >> common/ack/arch/arm64/configs/gki_defconfig
 export TMPDIR="${RUNNER_TEMP}"
 export KLEAF_REPO_MANIFEST=aosp_manifest.xml
 # Kernel and device modules must be built together. Keep the source build,
@@ -72,6 +78,8 @@ grep -qx 'CONFIG_KSU=y' "$project_dir/artifacts/gki-resolved.config"
 grep -qx 'CONFIG_KSU_SUSFS=y' "$project_dir/artifacts/gki-resolved.config"
 # sus_unix depends on KSU_SUSFS and defaults y; confirm it resolved on.
 grep -qx 'CONFIG_SUSFS_SUS_UNIX=y' "$project_dir/artifacts/gki-resolved.config"
+# ksu/susfs symbols must stay visible in /proc/kallsyms (override applied above).
+! grep -qx 'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' "$project_dir/artifacts/gki-resolved.config"
 for option in ARM64_4K_PAGES CFI_CLANG MODVERSIONS MODULE_SIG_FORCE RANDSTRUCT_FULL; do
   grep -qx "CONFIG_${option}=y" "$project_dir/artifacts/gki-resolved.config"
 done
@@ -83,6 +91,8 @@ if [[ -n "$nomount_commit" ]]; then
 fi
 # Confirm the compiled image, not just the resolved config, carries sus_unix.
 grep -Fxq CONFIG_SUSFS_SUS_UNIX=y "$project_dir/artifacts/device.config"
+# Confirm the compiled image also kept ksu/susfs symbols visible in kallsyms.
+! grep -qx 'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' "$project_dir/artifacts/device.config"
 # Distribution outputs must never include generated private module keys.
 tar --exclude='*.pem' --exclude='*.key' --exclude='*.pk8' \
     --exclude='*.p12' --exclude='*.pfx' \

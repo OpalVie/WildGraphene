@@ -4,6 +4,7 @@ import json
 import io
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -94,18 +95,27 @@ class PatchTests(unittest.TestCase):
         patch_text=(' \t\t\t\t  STATX_ATTR_DAX);\n \n \tmnt_userns = mnt_user_ns(path->mnt);\n'
                     '+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT\n+susfs stat logic\n'
                     ' \tmnt->mnt.mnt_flags &= ~(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL);\n \n'
-                    '+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n+\tif (unlikely(is_mnt_ksu_unshared))\n')
+                    '+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n+\tif (unlikely(is_mnt_ksu_unshared))\n'
+                    '@@ -232,7 +304,16 @@ static int vfs_statx(int dfd, struct filename *filename, int flags,\n'
+                    ' \n \terror = vfs_getattr(&path, stat, request_mask, flags);\n \n'
+                    '+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT\n+susfs statx logic\n')
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);(root/'fs').mkdir();(root/'security/selinux').mkdir(parents=True)
             (root/'fs/exec.c').write_text('')
             (root/'security/selinux/selinuxfs.c').write_text('')
-            (root/'fs/stat.c').write_text('\t\t\t\t  STATX_ATTR_DAX |\n\t\t\t\t  STATX_ATTR_VERITY);\n')
+            (root/'fs/stat.c').write_text('\t\t\t\t  STATX_ATTR_DAX |\n\t\t\t\t  STATX_ATTR_VERITY);\n'
+                                          '\terror = vfs_getattr(&path, stat, request_mask, flags);\n'
+                                          '\tif (error)\n\t\tgoto out_path;\n')
             (root/'fs/namespace.c').write_text('&= ~(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL|MNT_UMOUNT);\n')
             result=refresh.adapt_patch(patch_text,root)
             self.assertIn(' \t\t\t\t  STATX_ATTR_VERITY);\n',result)
             self.assertIn('MNT_INTERNAL|MNT_UMOUNT);\n',result)
             self.assertIn('+susfs stat logic\n',result)
             self.assertIn('+\tif (unlikely(is_mnt_ksu_unshared))\n',result)
+            # vfs_statx error-check context is followed; SUS_KSTAT addition stays.
+            self.assertIn('@@ -232,9 +304,18 @@',result)
+            self.assertIn(' \terror = vfs_getattr(&path, stat, request_mask, flags);\n \tif (error)\n \t\tgoto out_path;\n \n',result)
+            self.assertIn('+susfs statx logic\n',result)
             # An unchanged kernel leaves the patch alone: nothing is rewritten speculatively.
             (root/'fs/stat.c').write_text('\t\t\t\t  STATX_ATTR_DAX);\n')
             (root/'fs/namespace.c').write_text('&= ~(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL);\n')
@@ -133,6 +143,49 @@ class PreparedRecords(unittest.TestCase):
                 (root/name).write_text(json.dumps(data))
             with self.assertRaisesRegex(ValueError,'Mismatched source commit'):
                 validate.validate(root)
+
+
+class ApplyTolerantTests(unittest.TestCase):
+    def _repo(self, d, path, content):
+        root=Path(d)
+        subprocess.run(['git','init','-q',str(root)],check=True)
+        (root/path).parent.mkdir(parents=True,exist_ok=True)
+        (root/path).write_text(content)
+        subprocess.run(['git','-C',str(root),'add','-A'],check=True)
+        subprocess.run(['git','-C',str(root),'-c','user.email=t@t','-c','user.name=t','commit','-qm','x'],check=True)
+        return root
+
+    def test_context_drift_is_followed_and_repinned(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as t:
+            # Upstream drifted its top two lines; the patch still carries the old ones.
+            root=self._repo(d,'foo.c','line1\nline2\nanchor_before\nkeep_me\nanchor_after\nline6\n')
+            patch_text=('diff --git a/foo.c b/foo.c\n--- a/foo.c\n+++ b/foo.c\n'
+                        '@@ -1,6 +1,7 @@\n old1\n old2\n anchor_before\n keep_me\n'
+                        '+inserted\n anchor_after\n line6\n')
+            strict=subprocess.run(['git','-C',str(root),'apply','-'],input=patch_text,
+                                  text=True,capture_output=True)
+            self.assertNotEqual(strict.returncode,0)  # strict apply fails on the drift
+            clean=refresh.apply_pinned(root,patch_text,Path(t))
+            self.assertIn('+inserted',clean)           # functional addition preserved
+            self.assertEqual(subprocess.run(['git','-C',str(root),'status','--porcelain'],
+                             capture_output=True,text=True).stdout,'')  # tree restored
+            recheck=subprocess.run(['git','-C',str(root),'apply','--check','-'],input=clean,
+                                   text=True,capture_output=True)
+            self.assertEqual(recheck.returncode,0)      # repinned diff is strict-clean
+
+    def test_unplaceable_functional_hunk_fails_closed(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as t:
+            root=self._repo(d,'foo.c','alpha\nbeta\ngamma\n')
+            patch_text=('diff --git a/foo.c b/foo.c\n--- a/foo.c\n+++ b/foo.c\n'
+                        '@@ -1,3 +1,3 @@\n totally\n-absent_removed\n+replacement\n missing\n')
+            with self.assertRaises(ValueError):
+                refresh.apply_pinned(root,patch_text,Path(t))
+
+    def test_verify_flags_dropped_addition(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=self._repo(d,'foo.c','x\n')  # clean tree: nothing was added
+            with self.assertRaises(ValueError):
+                refresh.verify_functional_lines(root,'@@ -0,0 +1 @@\n+ghost\n')
 
 
 if __name__=='__main__': unittest.main()

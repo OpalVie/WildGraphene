@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Construct a candidate snapshot; fail on any unhandled source conflict."""
 import argparse
+import collections
 import hashlib
 import io
 import json
@@ -84,7 +85,74 @@ def adapt_patch(patch, kernel):
     if (ns_path.is_file() and old in patch
             and '&= ~(MNT_WRITE_HOLD|MNT_MARKED|MNT_INTERNAL|MNT_UMOUNT);' in ns_path.read_text()):
         patch = patch.replace(old, old.replace('MNT_INTERNAL);', 'MNT_INTERNAL|MNT_UMOUNT);'), 1)
+    # GrapheneOS 2026121600: vfs_statx() now checks the vfs_getattr() return and
+    # jumps to out_path on error before assigning STATX_MNT_ID. That inserts two
+    # source lines inside a SUS_KSTAT hunk's context; rewrite only the context
+    # (and the hunk line counts) so the functional additions still land.
+    old = ('@@ -232,7 +304,16 @@ static int vfs_statx(int dfd, struct filename *filename, int flags,\n'
+           ' \n'
+           ' \terror = vfs_getattr(&path, stat, request_mask, flags);\n'
+           ' \n'
+           '+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT\n')
+    new = ('@@ -232,9 +304,18 @@ static int vfs_statx(int dfd, struct filename *filename, int flags,\n'
+           ' \n'
+           ' \terror = vfs_getattr(&path, stat, request_mask, flags);\n'
+           ' \tif (error)\n'
+           ' \t\tgoto out_path;\n'
+           ' \n'
+           '+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT\n')
+    if (stat_path.is_file() and old in patch
+            and '\terror = vfs_getattr(&path, stat, request_mask, flags);\n'
+                '\tif (error)\n\t\tgoto out_path;\n' in stat_path.read_text()):
+        patch = patch.replace(old, new, 1)
     return patch.lstrip('\n')
+
+
+def verify_functional_lines(kernel, patch_text):
+    """Fail if any line the patch adds is absent from the applied tree.
+
+    Context fuzz may shift where a hunk lands, but it must never drop or alter a
+    functional (added) line. Comparing added-line multisets catches a fuzzy
+    misplacement, a truncated hunk, or a new-file hunk git diff cannot see.
+    """
+    added = lambda text: collections.Counter(
+        l for l in text.splitlines() if l.startswith('+') and not l.startswith('+++'))
+    landed = added(run('git', '-C', kernel, 'diff'))
+    for line, count in added(patch_text).items():
+        if landed[line] < count:
+            raise ValueError('SUSFS addition missing after apply (possible fuzzy '
+                             'misplacement or unsupported new-file hunk): ' + line)
+
+
+def apply_pinned(kernel, patch_text, temp):
+    """Apply a SUSFS patch and return a clean diff pinned to this exact upstream.
+
+    Try a strict apply first. If GrapheneOS has drifted the *context* around a
+    hunk, fall back to bounded context fuzz, which follows moved context lines
+    but never edits an added/removed line. Any functional hunk that still cannot
+    be placed leaves a reject and fails the build (fail-closed). On success the
+    applied result is re-serialized as a clean, strict-appliable diff against
+    this upstream, so the committed patch and the later build stay strict and no
+    hand-written context rule is needed for ordinary drift.
+    """
+    pf = temp / 'susfs-combined.patch'
+    pf.write_text(patch_text)
+    if subprocess.run(['git', '-C', str(kernel), 'apply', str(pf)],
+                      capture_output=True).returncode != 0:
+        r = subprocess.run(['patch', '-p1', '--forward', '--fuzz=2',
+                            '--no-backup-if-mismatch', '-i', str(pf)],
+                           cwd=str(kernel), capture_output=True, text=True)
+        rejects = sorted(str(p) for p in kernel.rglob('*.rej'))
+        if r.returncode != 0 or rejects:
+            raise ValueError('SUSFS patch does not apply even with context fuzz; a '
+                             'functional hunk conflicts and needs review.\n'
+                             + r.stdout + r.stderr
+                             + ('\nrejects: ' + ', '.join(rejects) if rejects else ''))
+    verify_functional_lines(kernel, patch_text)
+    clean = run('git', '-C', kernel, 'diff')
+    run('git', '-C', kernel, 'checkout', '--', '.')
+    run('git', '-C', kernel, 'clean', '-fdq')
+    return clean
 
 
 def pin_kbuild(text, version, tag, commit):
@@ -139,7 +207,9 @@ def main():
     if driver_patch.count('diff --git ') != 2:
         raise ValueError('Expected exactly two driver-wiring patch sections')
     snapshot=ROOT/'kernel/tangorpro'
-    (snapshot/'tracked.patch').write_text(patch+driver_patch)
+    # Apply tolerating GrapheneOS context drift, then pin a clean strict diff.
+    tracked=apply_pinned(kernel,patch+driver_patch,temp)
+    (snapshot/'tracked.patch').write_text(tracked)
     run('git','-C',kernel,'apply','--check',snapshot/'tracked.patch')
     ksu=temp/'candidate-kernelsu'
     clone('https://github.com/pershoot/KernelSU-Next.git',state['kernelsu_next_commit'],ksu,full=True)

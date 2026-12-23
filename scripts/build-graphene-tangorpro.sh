@@ -53,11 +53,18 @@ test -f common/ack/include/linux/susfs.h
 test -f common/ack/include/linux/susfs_def.h
 test -f common/ack/drivers/kernelsu/Kbuild
 # WildGraphene: keep ksu/susfs symbols in /proc/kallsyms. KSU_SUSFS_HIDE_KSU_
-# SUSFS_SYMBOLS defaults to y in KernelSU-Next's Kconfig, which strips symbols a
-# Zygisk implementation needs to resolve. Overriding a default-y option is not
-# redundant, so (unlike the default-y options above) it survives savedefconfig.
-echo '# CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS is not set' \
-  >> common/ack/arch/arm64/configs/gki_defconfig
+# SUSFS_SYMBOLS is 'default y' in KernelSU-Next's Kconfig and strips symbols a
+# Zygisk implementation needs to resolve. Flip the Kconfig default to n in-source
+# rather than editing gki_defconfig: an entry there must match GrapheneOS's
+# ordered savedefconfig output, whereas a default-n option simply resolves off
+# and stays out of gki_defconfig, leaving savedefconfig unaffected.
+hide_kconfigs="$(grep -rl '^config KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS$' common/ack || true)"
+test -n "$hide_kconfigs"
+for f in $hide_kconfigs; do
+  sed -i '/^config KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS$/,/^config /{ s/^\([[:space:]]*\)default y$/\1default n/ }' "$f"
+done
+# Fail fast (before the long compile) if the default did not actually flip.
+grep -rA4 '^config KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS$' common/ack | grep -q 'default n'
 export TMPDIR="${RUNNER_TEMP}"
 export KLEAF_REPO_MANIFEST=aosp_manifest.xml
 # Kernel and device modules must be built together. Keep the source build,

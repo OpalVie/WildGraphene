@@ -128,7 +128,15 @@ sign_yuki_lkm() {
   sign_key="$(find -L "$build_root" -name signing_key.pem 2>/dev/null | head -1)"
   [ -n "$sign_key" ] || { echo '  no module signing key on disk (pin CONFIG_MODULE_SIG_KEY if kleaf signs in-sandbox)'; return 1; }
   sign_x509="${sign_key%.pem}.x509"; [ -f "$sign_x509" ] || { echo '  no matching .x509'; return 1; }
-  sign_tool="$build_root/common/ack/scripts/sign-file"; [ -x "$sign_tool" ] || { echo '  no sign-file tool'; return 1; }
+  # sign-file is compiled into the build output (kleaf: under bazel-out), not the
+  # source checkout, so locate it the same way as the key rather than hardcoding.
+  sign_tool="$(find -L "$build_root" -type f -name sign-file 2>/dev/null | head -1)"
+  if [ -z "$sign_tool" ]; then
+    echo '  sign-file tool not found under build tree; sign-file* candidates:'
+    find -L "$build_root" -name 'sign-file*' 2>/dev/null | head
+    return 1
+  fi
+  chmod +x "$sign_tool" 2>/dev/null || true
   url="$(YUKI_SPEC="$yuki_url" python3 "$project_dir/scripts/resolve-yukizygisk.py")" || { echo '  could not resolve Yuki zip URL'; return 1; }
   [ -n "$url" ] || { echo '  empty Yuki zip URL'; return 1; }
   yuki_zip="$build_root/yukizygisk.zip"

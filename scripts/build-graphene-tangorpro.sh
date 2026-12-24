@@ -124,7 +124,7 @@ yuki_url="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(
 yuki_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("yukizygisk_zip_sha256",""))' "$snapshot/provenance.json")"
 yuki_ko="$project_dir/artifacts/android14-6.1_yukizygisk.ko"
 sign_yuki_lkm() {
-  local sign_key sign_x509 sign_tool yuki_zip url ko_in_zip
+  local sign_key sign_x509 sign_tool crypto_dir yuki_zip url ko_in_zip
   sign_key="$(find -L "$build_root" -name signing_key.pem 2>/dev/null | head -1)"
   [ -n "$sign_key" ] || { echo '  no module signing key on disk (pin CONFIG_MODULE_SIG_KEY if kleaf signs in-sandbox)'; return 1; }
   sign_x509="${sign_key%.pem}.x509"; [ -f "$sign_x509" ] || { echo '  no matching .x509'; return 1; }
@@ -149,7 +149,21 @@ sign_yuki_lkm() {
   [ -n "$ko_in_zip" ] || { echo '  android14-6.1 LKM not found in zip'; return 1; }
   unzip -p "$yuki_zip" "$ko_in_zip" > "$yuki_ko" || { echo '  extract failed'; return 1; }
   [ -s "$yuki_ko" ] || { echo '  extracted LKM is empty'; return 1; }
-  "$sign_tool" sha256 "$sign_key" "$sign_x509" "$yuki_ko" || { echo '  sign-file failed'; return 1; }
+  # The bazel-built sign-file is dynamically linked against libcrypto-host.so,
+  # which is not on the loader path when run outside bazel ("error while loading
+  # shared libraries: libcrypto-host.so"). Point LD_LIBRARY_PATH at wherever that
+  # lib lives in the build tree. Capture stderr + paths so any remaining failure
+  # is fully diagnosed in a single build instead of one line per round.
+  crypto_dir="$(find -L "$build_root" -name libcrypto-host.so -printf '%h\n' 2>/dev/null | head -1)"
+  if ! LD_LIBRARY_PATH="${crypto_dir}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+       "$sign_tool" sha256 "$sign_key" "$sign_x509" "$yuki_ko" 2>/tmp/yuki-signerr; then
+    echo '  sign-file failed:'; sed 's/^/    /' /tmp/yuki-signerr 2>/dev/null
+    echo "    tool=$sign_tool"
+    echo "    key=$sign_key"
+    echo "    x509=$sign_x509"
+    echo "    libcrypto_dir=${crypto_dir:-<not found>}"
+    return 1
+  fi
   tail -c 64 "$yuki_ko" | grep -aq 'Module signature appended' || { echo '  no signature appended'; return 1; }
   rm -f "$yuki_zip"
   return 0

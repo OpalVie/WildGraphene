@@ -100,6 +100,60 @@ fi
 grep -Fxq CONFIG_SUSFS_SUS_UNIX=y "$project_dir/artifacts/device.config"
 # Confirm the compiled image also kept ksu/susfs symbols visible in kallsyms.
 ! grep -qx 'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' "$project_dir/artifacts/device.config"
+# WildGraphene: bring YukiZygisk's out-of-tree LKM into the signed-module model.
+# This kernel is built with MODULE_SIG_FORCE=y and rejects any unsigned module
+# ("Key was rejected by service"), which is why KSU-Next (built-in, CONFIG_KSU=y)
+# is fine but a bolt-on .ko is not. resolve-yukizygisk.py fuzzy-finds the newest
+# all-KMI arm64 zip (so a pruned CI tag or renamed asset never dead-links), we
+# fuzzy-extract the android14-6.1 LKM from it, and sign it with the SAME module
+# key this build used for its own (prepare-ota-images-verified) modules. No key
+# is kept; each build's signed .ko is paired to that build's embedded public key.
+#
+# Fail-SOFT: the step is isolated so nothing here can fail the kernel/OTA build.
+# A signed .ko is emitted ONLY when every stage passes; any failure (resolve/
+# download/sha/key/sign) drops partial output, warns, and the build continues
+# without the LKM. Correctness stays hard (a bad or unsigned .ko never ships);
+# only build-breaking strictness is removed. Each stage is `|| return 1` because
+# `set -e` does not apply inside a function used as an `if` condition.
+#
+# Pin knobs in provenance.json:
+#   yukizygisk_zip_url    "latest" (default, fuzzy self-healing) | an explicit https URL (reproducible)
+#   yukizygisk_zip_sha256 ""/"any" (accept resolved zip)         | a sha256 (enforced)
+#   yukizygisk_zip_url "" turns the whole step off.
+yuki_url="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("yukizygisk_zip_url",""))' "$snapshot/provenance.json")"
+yuki_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("yukizygisk_zip_sha256",""))' "$snapshot/provenance.json")"
+yuki_ko="$project_dir/artifacts/android14-6.1_yukizygisk.ko"
+sign_yuki_lkm() {
+  local sign_key sign_x509 sign_tool yuki_zip url ko_in_zip
+  sign_key="$(find -L "$build_root" -name signing_key.pem 2>/dev/null | head -1)"
+  [ -n "$sign_key" ] || { echo '  no module signing key on disk (pin CONFIG_MODULE_SIG_KEY if kleaf signs in-sandbox)'; return 1; }
+  sign_x509="${sign_key%.pem}.x509"; [ -f "$sign_x509" ] || { echo '  no matching .x509'; return 1; }
+  sign_tool="$build_root/common/ack/scripts/sign-file"; [ -x "$sign_tool" ] || { echo '  no sign-file tool'; return 1; }
+  url="$(YUKI_SPEC="$yuki_url" python3 "$project_dir/scripts/resolve-yukizygisk.py")" || { echo '  could not resolve Yuki zip URL'; return 1; }
+  [ -n "$url" ] || { echo '  empty Yuki zip URL'; return 1; }
+  yuki_zip="$build_root/yukizygisk.zip"
+  curl --fail --location --retry 3 --output "$yuki_zip" "$url" || { echo '  zip download failed'; return 1; }
+  if [ -n "$yuki_sha" ] && [ "$yuki_sha" != any ]; then
+    printf '%s  %s\n' "$yuki_sha" "$yuki_zip" | sha256sum -c - || { echo '  zip sha256 mismatch'; return 1; }
+  fi
+  # Fuzzy-match the android14-6.1 LKM inside the all-KMI zip, any folder/name drift.
+  ko_in_zip="$(unzip -Z1 "$yuki_zip" | grep -iE '(^|/)android14-6\.1[^/]*\.ko$' | head -1)"
+  [ -n "$ko_in_zip" ] || { echo '  android14-6.1 LKM not found in zip'; return 1; }
+  unzip -p "$yuki_zip" "$ko_in_zip" > "$yuki_ko" || { echo '  extract failed'; return 1; }
+  [ -s "$yuki_ko" ] || { echo '  extracted LKM is empty'; return 1; }
+  "$sign_tool" sha256 "$sign_key" "$sign_x509" "$yuki_ko" || { echo '  sign-file failed'; return 1; }
+  tail -c 64 "$yuki_ko" | grep -aq 'Module signature appended' || { echo '  no signature appended'; return 1; }
+  rm -f "$yuki_zip"
+  return 0
+}
+if [ -z "$yuki_url" ]; then
+  echo 'YukiZygisk disabled (yukizygisk_zip_url empty); skipping signed-LKM step.'
+elif sign_yuki_lkm; then
+  echo "Signed YukiZygisk LKM -> $yuki_ko"
+else
+  rm -f "$yuki_ko"   # never ship a partial or unsigned .ko
+  echo "::warning title=YukiZygisk::signed-LKM step skipped; kernel/OTA build continues without it (check resolve/download/key)." >&2
+fi
 # Distribution outputs must never include generated private module keys.
 tar --exclude='*.pem' --exclude='*.key' --exclude='*.pk8' \
     --exclude='*.p12' --exclude='*.pfx' \

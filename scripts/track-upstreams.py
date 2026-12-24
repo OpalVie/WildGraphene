@@ -28,7 +28,8 @@ def remote_commit(url, ref):
 
 def fingerprint(state):
     fields = ['release', 'wrapper_commit', 'kernelsu_next_commit', 'susfs_base_commit']
-    fields.extend(k for k in ("nomount_commit", "custota_zip_sha256") if k in state)
+    fields.extend(k for k in ("nomount_commit", "custota_zip_sha256",
+                              "yukizygisk_zip_url", "yukizygisk_zip_sha256") if k in state)
     return hashlib.sha256(json.dumps({k: state[k] for k in fields}, sort_keys=True).encode()).hexdigest()
 
 
@@ -51,6 +52,8 @@ def main():
         'release': tokens[0],
         'nomount_commit': baseline()['nomount_commit'],
         'custota_zip_sha256': json.loads((ROOT/'ota/tangorpro.json').read_text())['custota_zip_sha256'],
+        'yukizygisk_zip_url': baseline().get('yukizygisk_zip_url'),
+        'yukizygisk_zip_sha256': baseline().get('yukizygisk_zip_sha256'),
         'wrapper_commit': remote_commit(SOURCES['wrapper'], 'refs/tags/'+tokens[0]),
         'kernelsu_next_commit': remote_commit(SOURCES['kernelsu'], 'refs/heads/dev-susfs'),
         'susfs_base_commit': remote_commit(SOURCES['susfs'], 'refs/heads/gki-android14-6.1'),

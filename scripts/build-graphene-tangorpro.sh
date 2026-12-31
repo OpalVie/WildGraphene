@@ -65,12 +65,26 @@ for f in $hide_kconfigs; do
 done
 # Fail fast (before the long compile) if the default did not actually flip.
 grep -rA4 '^config KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS$' common/ack | grep -q 'default n'
+# WildGraphene: allow the stock (unsigned) YukiZygisk LKM to load. MODULE_SIG_FORCE
+# is 'default y' in the integrated Kconfig and makes the kernel reject any unsigned
+# module. Flip that default to n in-source, the same proven way as the HIDE flip
+# above, so an unsigned out-of-tree module loads. KSU stays built-in; modules are
+# still signed, they are just no longer *required* to be. Deliberate hardening
+# trade so YukiZygisk's stock .ko loads without re-signing (re-signing would break
+# its own viola check). Fail fast if the default did not actually flip.
+sig_kconfigs="$(grep -rl '^config MODULE_SIG_FORCE$' common/ack || true)"
+test -n "$sig_kconfigs"
+for f in $sig_kconfigs; do
+  sed -i '/^config MODULE_SIG_FORCE$/,/^config /{ s/^\([[:space:]]*\)default y$/\1default n/ }' "$f"
+done
+grep -rA4 '^config MODULE_SIG_FORCE$' common/ack | grep -q 'default n'
 export TMPDIR="${RUNNER_TEMP}"
 export KLEAF_REPO_MANIFEST=aosp_manifest.xml
 # Kernel and device modules must be built together. Keep the source build,
-# module signature checks, CFI, RANDSTRUCT and ABI checks enabled.
-# Both options default to y in the integrated Kconfig. Explicitly adding
-# them to gki_defconfig is redundant and fails the savedefconfig check.
+# CFI, RANDSTRUCT, MODVERSIONS and ABI checks enabled; MODULE_SIG_FORCE is
+# intentionally disabled above so the unsigned YukiZygisk LKM can load.
+# These default to y in the integrated Kconfig, so they need no gki_defconfig
+# entry (which would be redundant and fail the savedefconfig check).
 # Verify the resolved configuration before spending time compiling.
 tools/bazel build --config=stamp --config=tangorpro \
   --jobs=2 --local_cpu_resources=2 //common/ack:kernel_aarch64_config
@@ -87,9 +101,12 @@ grep -qx 'CONFIG_KSU_SUSFS=y' "$project_dir/artifacts/gki-resolved.config"
 grep -qx 'CONFIG_SUSFS_SUS_UNIX=y' "$project_dir/artifacts/gki-resolved.config"
 # ksu/susfs symbols must stay visible in /proc/kallsyms (override applied above).
 ! grep -qx 'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' "$project_dir/artifacts/gki-resolved.config"
-for option in ARM64_4K_PAGES CFI_CLANG MODVERSIONS MODULE_SIG_FORCE RANDSTRUCT_FULL; do
+for option in ARM64_4K_PAGES CFI_CLANG MODVERSIONS RANDSTRUCT_FULL; do
   grep -qx "CONFIG_${option}=y" "$project_dir/artifacts/gki-resolved.config"
 done
+# Module-signature enforcement must now be OFF (flipped above) so the stock,
+# unsigned YukiZygisk LKM loads. Fail the build here if it somehow resolved on.
+! grep -qx 'CONFIG_MODULE_SIG_FORCE=y' "$project_dir/artifacts/gki-resolved.config"
 ./build_tangorpro.sh --jobs=2 --local_cpu_resources=2
 test -d out/tangorpro/dist
 sh "$project_dir/.github/scripts/extract-ikconfig" out/tangorpro/dist/Image > "$project_dir/artifacts/device.config"
@@ -100,6 +117,9 @@ fi
 grep -Fxq CONFIG_SUSFS_SUS_UNIX=y "$project_dir/artifacts/device.config"
 # Confirm the compiled image also kept ksu/susfs symbols visible in kallsyms.
 ! grep -qx 'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' "$project_dir/artifacts/device.config"
+# Confirm the compiled image also dropped module-signature enforcement, so the
+# stock unsigned YukiZygisk LKM can be loaded on-device.
+! grep -qx 'CONFIG_MODULE_SIG_FORCE=y' "$project_dir/artifacts/device.config"
 # Distribution outputs must never include generated private module keys.
 tar --exclude='*.pem' --exclude='*.key' --exclude='*.pk8' \
     --exclude='*.p12' --exclude='*.pfx' \

@@ -65,63 +65,12 @@ for f in $hide_kconfigs; do
 done
 # Fail fast (before the long compile) if the default did not actually flip.
 grep -rA4 '^config KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS$' common/ack | grep -q 'default n'
-# WildGraphene: allow the stock (unsigned) YukiZygisk LKM to load by disabling
-# kernel module-signature *enforcement*. MODULE_SIG_FORCE can be turned on two
-# ways: a Kconfig 'default y' for the symbol (like the HIDE symbol), or an
-# explicit CONFIG_MODULE_SIG_FORCE=y line in a defconfig (how GrapheneOS hardens,
-# same place the project strips redundant CONFIG_KSU=y). Handle both; neither edit
-# fails the build on its own (one of them legitimately matches nothing). The
-# resolved-config assert further down is the real gate. KSU stays built-in and
-# modules are still signed - they are just no longer *required* to be, so the
-# stock YukiZygisk .ko loads without re-signing (re-signing breaks its viola check).
-# Print where the symbol is set first, so any miss is diagnosable from the log.
-echo "WG: MODULE_SIG_FORCE occurrences in source:"
-grep -rn 'MODULE_SIG_FORCE' common/ack \
-  --include=Kconfig --include='Kconfig.*' --include='*defconfig*' || true
-# (a) flip any Kconfig 'default y' for the symbol to 'default n'
-for f in $(grep -rl '^config MODULE_SIG_FORCE$' common/ack || true); do
-  sed -i '/^config MODULE_SIG_FORCE$/,/^config /{ s/^\([[:space:]]*\)default y$/\1default n/ }' "$f"
-done
-# (b) drop any explicit enable from a defconfig; with no 'default y' it resolves
-# off, and savedefconfig then omits it too, so the savedefconfig check stays happy.
-for f in $(grep -rl '^CONFIG_MODULE_SIG_FORCE=y$' common/ack || true); do
-  sed -i '/^CONFIG_MODULE_SIG_FORCE=y$/d' "$f"
-done
-# WildGraphene: GrapheneOS forces kernel lockdown to 'confidentiality', a SECOND
-# gate that blocks loading *unsigned* modules independently of MODULE_SIG_FORCE
-# (dmesg: "unsigned module loading is restricted; see man kernel_lockdown.7").
-# Both gates must be open for the stock, unmodified YukiZygisk .ko to load - and
-# signing it to satisfy lockdown is not an option because that modifies the .ko,
-# which YukiZygisk's own viola loader then rejects. So drop the forced lockdown
-# mode; the choice falls back to its 'none' default and nothing raises lockdown
-# afterwards. This is a deliberate kernel-hardening trade, paired with the
-# MODULE_SIG_FORCE change above. Verified boot / AVB, SELinux, CFI and RANDSTRUCT
-# are unaffected. Print occurrences; the resolved-config asserts below are the gate.
-echo "WG: kernel lockdown force occurrences in source:"
-grep -rn 'LOCK_DOWN_KERNEL_FORCE' common/ack \
-  --include=Kconfig --include='Kconfig.*' --include='*defconfig*' || true
-# (a) if the lockdown choice defaults to a forced mode in Kconfig, make NONE default
-for f in $(grep -rl 'default LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY' common/ack || true); do
-  sed -i 's/default LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY/default LOCK_DOWN_KERNEL_FORCE_NONE/' "$f"
-done
-for f in $(grep -rl 'default LOCK_DOWN_KERNEL_FORCE_INTEGRITY' common/ack || true); do
-  sed -i 's/default LOCK_DOWN_KERNEL_FORCE_INTEGRITY/default LOCK_DOWN_KERNEL_FORCE_NONE/' "$f"
-done
-# (b) drop any explicit forced-mode line from a defconfig; the choice then resolves
-# to its 'none' default, which savedefconfig omits, so the savedefconfig check stays happy.
-for f in $(grep -rl '^CONFIG_LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY=y$' common/ack || true); do
-  sed -i '/^CONFIG_LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY=y$/d' "$f"
-done
-for f in $(grep -rl '^CONFIG_LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y$' common/ack || true); do
-  sed -i '/^CONFIG_LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y$/d' "$f"
-done
 export TMPDIR="${RUNNER_TEMP}"
 export KLEAF_REPO_MANIFEST=aosp_manifest.xml
 # Kernel and device modules must be built together. Keep the source build,
-# CFI, RANDSTRUCT, MODVERSIONS and ABI checks enabled; MODULE_SIG_FORCE is
-# intentionally disabled above so the unsigned YukiZygisk LKM can load.
-# These default to y in the integrated Kconfig, so they need no gki_defconfig
-# entry (which would be redundant and fail the savedefconfig check).
+# module signature checks, CFI, RANDSTRUCT and ABI checks enabled.
+# Both options default to y in the integrated Kconfig. Explicitly adding
+# them to gki_defconfig is redundant and fails the savedefconfig check.
 # Verify the resolved configuration before spending time compiling.
 tools/bazel build --config=stamp --config=tangorpro \
   --jobs=2 --local_cpu_resources=2 //common/ack:kernel_aarch64_config
@@ -137,16 +86,19 @@ grep -qx 'CONFIG_KSU_SUSFS=y' "$project_dir/artifacts/gki-resolved.config"
 # sus_unix depends on KSU_SUSFS and defaults y; confirm it resolved on.
 grep -qx 'CONFIG_SUSFS_SUS_UNIX=y' "$project_dir/artifacts/gki-resolved.config"
 # ksu/susfs symbols must stay visible in /proc/kallsyms (override applied above).
-! grep -qx 'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' "$project_dir/artifacts/gki-resolved.config"
-for option in ARM64_4K_PAGES CFI_CLANG MODVERSIONS RANDSTRUCT_FULL; do
-  grep -qx "CONFIG_${option}=y" "$project_dir/artifacts/gki-resolved.config"
-done
-# Module-signature enforcement must now be OFF (flipped above) so the stock,
-# unsigned YukiZygisk LKM loads. Fail the build here if it somehow resolved on.
-! grep -qx 'CONFIG_MODULE_SIG_FORCE=y' "$project_dir/artifacts/gki-resolved.config"
-# Kernel lockdown must not be forced into a mode that blocks unsigned modules.
-! grep -qx 'CONFIG_LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY=y' "$project_dir/artifacts/gki-resolved.config"
-! grep -qx 'CONFIG_LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y' "$project_dir/artifacts/gki-resolved.config"
+# Written as 'if', because 'set -e' ignores the result of a command behind '!'.
+if grep -qx 'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' "$project_dir/artifacts/gki-resolved.config"; then
+  echo 'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS is still on' >&2; exit 1
+fi
+# GrapheneOS's own hardening. Never ship a kernel with any of these missing.
+require_hardening() {
+  local option
+  for option in ARM64_4K_PAGES CFI_CLANG MODVERSIONS MODULE_SIG_FORCE \
+      LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY RANDSTRUCT_FULL; do
+    grep -qx "CONFIG_${option}=y" "$1" || { echo "CONFIG_${option} is not enabled in ${1##*/}" >&2; return 1; }
+  done
+}
+require_hardening "$project_dir/artifacts/gki-resolved.config"
 ./build_tangorpro.sh --jobs=2 --local_cpu_resources=2
 test -d out/tangorpro/dist
 sh "$project_dir/.github/scripts/extract-ikconfig" out/tangorpro/dist/Image > "$project_dir/artifacts/device.config"
@@ -156,13 +108,11 @@ fi
 # Confirm the compiled image, not just the resolved config, carries sus_unix.
 grep -Fxq CONFIG_SUSFS_SUS_UNIX=y "$project_dir/artifacts/device.config"
 # Confirm the compiled image also kept ksu/susfs symbols visible in kallsyms.
-! grep -qx 'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' "$project_dir/artifacts/device.config"
-# Confirm the compiled image also dropped module-signature enforcement, so the
-# stock unsigned YukiZygisk LKM can be loaded on-device.
-! grep -qx 'CONFIG_MODULE_SIG_FORCE=y' "$project_dir/artifacts/device.config"
-# Confirm the compiled image also did not end up with lockdown forced on.
-! grep -qx 'CONFIG_LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY=y' "$project_dir/artifacts/device.config"
-! grep -qx 'CONFIG_LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y' "$project_dir/artifacts/device.config"
+if grep -qx 'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' "$project_dir/artifacts/device.config"; then
+  echo 'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS is still on in the compiled image' >&2; exit 1
+fi
+# Confirm the compiled image, not just the resolved config, is fully hardened.
+require_hardening "$project_dir/artifacts/device.config"
 # Distribution outputs must never include generated private module keys.
 tar --exclude='*.pem' --exclude='*.key' --exclude='*.pk8' \
     --exclude='*.p12' --exclude='*.pfx' \

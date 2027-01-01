@@ -69,6 +69,15 @@ gh release create "$tag" --repo "$repository" --target "$head_sha" --draft \
   --title "WildGraphene tangorpro $release (build $run_id)" \
   --notes 'Locally signed and verified OTA. Source commits and module verification report are included. Draft until selected for the Custota feed.' \
   ./*.zip ./*.csig ./*.json SHA256SUMS custota-signature-info.txt release-tag.txt
+# A YukiZygisk package built for this exact kernel, if that run produced one.
+# Nothing about the update depends on it, so a missing one is only reported.
+yuki="$out/yukizygisk"
+yuki_note='This run has no YukiZygisk package. The update itself is fine.'
+if gh run download "$run_id" --repo "$repository" --name "yukizygisk-tangorpro-$release" --dir "$yuki" &&
+    [[ -f "$yuki/SHA256SUMS" ]] && (cd "$yuki" && sha256sum --check SHA256SUMS); then
+  yuki_note="YukiZygisk for this kernel: $(compgen -G "$yuki/YukiZygisk-*.zip")"
+fi
 printf '\nSigned update saved to %s\n' "$out"
+printf '%s\n' "$yuki_note"
 printf 'Uploaded as a DRAFT; the live update feed is unchanged.\n'
 printf 'After testing this build, publish it with:\nbash %q %q\n' "$project/scripts/publish-local-update.sh" "$out"

@@ -126,3 +126,30 @@ jobs:
         run: |
           echo 'Build and OTA packaging passed. Signing keys were not used.' >> "$GITHUB_STEP_SUMMARY"
           echo "Run locally: bash scripts/sign-local-update.sh $GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+      # YukiZygisk only loads on the kernel it was built with, so it is built here,
+      # next to that kernel. Everything the update needs has been uploaded by now,
+      # and these steps cannot fail the run: at worst there is no Yuki package.
+      - name: Build YukiZygisk for this kernel
+        id: yuki
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          set -o pipefail
+          rm -rf prepared "$RUNNER_TEMP/ota-preparation"
+          mkdir -p yuki-output
+          if bash scripts/build-yukizygisk.sh 2>&1 | tee yuki-output/build.log; then
+            echo 'A YukiZygisk package for this kernel was built too.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '::warning::YukiZygisk was not built for this kernel. The update itself is complete.'
+            exit 1
+          fi
+      - name: Preserve YukiZygisk and its build log
+        if: ${{ !cancelled() && steps.yuki.outcome != 'skipped' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: yukizygisk-tangorpro-${{ needs.check.outputs.release }}
+          path: yuki-output/
+          if-no-files-found: warn
+          retention-days: 14
+          compression-level: 0

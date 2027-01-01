@@ -65,6 +65,14 @@ for f in $hide_kconfigs; do
 done
 # Fail fast (before the long compile) if the default did not actually flip.
 grep -rA4 '^config KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS$' common/ack | grep -q 'default n'
+# YukiZygisk's kernel module opens files with dentry_open(). The kernel exports it,
+# but GKI drops every export that is not on a symbol list, so put it on one. Only
+# while that export exists: a listed symbol without an export would fail the build.
+symbol_list=common/ack/android/abi_gki_aarch64
+if grep -qE '^EXPORT_SYMBOL(_GPL)?\(dentry_open\);' common/ack/fs/open.c &&
+    ! grep -qx '  dentry_open' "$symbol_list"; then
+  sed -i 's/^  module_layout$/&\n  dentry_open/' "$symbol_list"
+fi
 export TMPDIR="${RUNNER_TEMP}"
 export KLEAF_REPO_MANIFEST=aosp_manifest.xml
 # Kernel and device modules must be built together. Keep the source build,

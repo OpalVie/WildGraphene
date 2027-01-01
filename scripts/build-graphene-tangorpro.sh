@@ -87,6 +87,34 @@ done
 for f in $(grep -rl '^CONFIG_MODULE_SIG_FORCE=y$' common/ack || true); do
   sed -i '/^CONFIG_MODULE_SIG_FORCE=y$/d' "$f"
 done
+# WildGraphene: GrapheneOS forces kernel lockdown to 'confidentiality', a SECOND
+# gate that blocks loading *unsigned* modules independently of MODULE_SIG_FORCE
+# (dmesg: "unsigned module loading is restricted; see man kernel_lockdown.7").
+# Both gates must be open for the stock, unmodified YukiZygisk .ko to load - and
+# signing it to satisfy lockdown is not an option because that modifies the .ko,
+# which YukiZygisk's own viola loader then rejects. So drop the forced lockdown
+# mode; the choice falls back to its 'none' default and nothing raises lockdown
+# afterwards. This is a deliberate kernel-hardening trade, paired with the
+# MODULE_SIG_FORCE change above. Verified boot / AVB, SELinux, CFI and RANDSTRUCT
+# are unaffected. Print occurrences; the resolved-config asserts below are the gate.
+echo "WG: kernel lockdown force occurrences in source:"
+grep -rn 'LOCK_DOWN_KERNEL_FORCE' common/ack \
+  --include=Kconfig --include='Kconfig.*' --include='*defconfig*' || true
+# (a) if the lockdown choice defaults to a forced mode in Kconfig, make NONE default
+for f in $(grep -rl 'default LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY' common/ack || true); do
+  sed -i 's/default LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY/default LOCK_DOWN_KERNEL_FORCE_NONE/' "$f"
+done
+for f in $(grep -rl 'default LOCK_DOWN_KERNEL_FORCE_INTEGRITY' common/ack || true); do
+  sed -i 's/default LOCK_DOWN_KERNEL_FORCE_INTEGRITY/default LOCK_DOWN_KERNEL_FORCE_NONE/' "$f"
+done
+# (b) drop any explicit forced-mode line from a defconfig; the choice then resolves
+# to its 'none' default, which savedefconfig omits, so the savedefconfig check stays happy.
+for f in $(grep -rl '^CONFIG_LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY=y$' common/ack || true); do
+  sed -i '/^CONFIG_LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY=y$/d' "$f"
+done
+for f in $(grep -rl '^CONFIG_LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y$' common/ack || true); do
+  sed -i '/^CONFIG_LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y$/d' "$f"
+done
 export TMPDIR="${RUNNER_TEMP}"
 export KLEAF_REPO_MANIFEST=aosp_manifest.xml
 # Kernel and device modules must be built together. Keep the source build,
@@ -116,6 +144,9 @@ done
 # Module-signature enforcement must now be OFF (flipped above) so the stock,
 # unsigned YukiZygisk LKM loads. Fail the build here if it somehow resolved on.
 ! grep -qx 'CONFIG_MODULE_SIG_FORCE=y' "$project_dir/artifacts/gki-resolved.config"
+# Kernel lockdown must not be forced into a mode that blocks unsigned modules.
+! grep -qx 'CONFIG_LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY=y' "$project_dir/artifacts/gki-resolved.config"
+! grep -qx 'CONFIG_LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y' "$project_dir/artifacts/gki-resolved.config"
 ./build_tangorpro.sh --jobs=2 --local_cpu_resources=2
 test -d out/tangorpro/dist
 sh "$project_dir/.github/scripts/extract-ikconfig" out/tangorpro/dist/Image > "$project_dir/artifacts/device.config"
@@ -129,6 +160,9 @@ grep -Fxq CONFIG_SUSFS_SUS_UNIX=y "$project_dir/artifacts/device.config"
 # Confirm the compiled image also dropped module-signature enforcement, so the
 # stock unsigned YukiZygisk LKM can be loaded on-device.
 ! grep -qx 'CONFIG_MODULE_SIG_FORCE=y' "$project_dir/artifacts/device.config"
+# Confirm the compiled image also did not end up with lockdown forced on.
+! grep -qx 'CONFIG_LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY=y' "$project_dir/artifacts/device.config"
+! grep -qx 'CONFIG_LOCK_DOWN_KERNEL_FORCE_INTEGRITY=y' "$project_dir/artifacts/device.config"
 # Distribution outputs must never include generated private module keys.
 tar --exclude='*.pem' --exclude='*.key' --exclude='*.pk8' \
     --exclude='*.p12' --exclude='*.pfx' \

@@ -65,19 +65,28 @@ for f in $hide_kconfigs; do
 done
 # Fail fast (before the long compile) if the default did not actually flip.
 grep -rA4 '^config KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS$' common/ack | grep -q 'default n'
-# WildGraphene: allow the stock (unsigned) YukiZygisk LKM to load. MODULE_SIG_FORCE
-# is 'default y' in the integrated Kconfig and makes the kernel reject any unsigned
-# module. Flip that default to n in-source, the same proven way as the HIDE flip
-# above, so an unsigned out-of-tree module loads. KSU stays built-in; modules are
-# still signed, they are just no longer *required* to be. Deliberate hardening
-# trade so YukiZygisk's stock .ko loads without re-signing (re-signing would break
-# its own viola check). Fail fast if the default did not actually flip.
-sig_kconfigs="$(grep -rl '^config MODULE_SIG_FORCE$' common/ack || true)"
-test -n "$sig_kconfigs"
-for f in $sig_kconfigs; do
+# WildGraphene: allow the stock (unsigned) YukiZygisk LKM to load by disabling
+# kernel module-signature *enforcement*. MODULE_SIG_FORCE can be turned on two
+# ways: a Kconfig 'default y' for the symbol (like the HIDE symbol), or an
+# explicit CONFIG_MODULE_SIG_FORCE=y line in a defconfig (how GrapheneOS hardens,
+# same place the project strips redundant CONFIG_KSU=y). Handle both; neither edit
+# fails the build on its own (one of them legitimately matches nothing). The
+# resolved-config assert further down is the real gate. KSU stays built-in and
+# modules are still signed - they are just no longer *required* to be, so the
+# stock YukiZygisk .ko loads without re-signing (re-signing breaks its viola check).
+# Print where the symbol is set first, so any miss is diagnosable from the log.
+echo "WG: MODULE_SIG_FORCE occurrences in source:"
+grep -rn 'MODULE_SIG_FORCE' common/ack \
+  --include=Kconfig --include='Kconfig.*' --include='*defconfig*' || true
+# (a) flip any Kconfig 'default y' for the symbol to 'default n'
+for f in $(grep -rl '^config MODULE_SIG_FORCE$' common/ack || true); do
   sed -i '/^config MODULE_SIG_FORCE$/,/^config /{ s/^\([[:space:]]*\)default y$/\1default n/ }' "$f"
 done
-grep -rA4 '^config MODULE_SIG_FORCE$' common/ack | grep -q 'default n'
+# (b) drop any explicit enable from a defconfig; with no 'default y' it resolves
+# off, and savedefconfig then omits it too, so the savedefconfig check stays happy.
+for f in $(grep -rl '^CONFIG_MODULE_SIG_FORCE=y$' common/ack || true); do
+  sed -i '/^CONFIG_MODULE_SIG_FORCE=y$/d' "$f"
+done
 export TMPDIR="${RUNNER_TEMP}"
 export KLEAF_REPO_MANIFEST=aosp_manifest.xml
 # Kernel and device modules must be built together. Keep the source build,
